@@ -24,7 +24,7 @@ Google::Ads::GoogleAds::Config.new do |c|
 
   # You can also authenticate using Application Default Credentials (ADC)
   # To understand how ADC discovers credentials in a given environment,
-  # see: https://cloud.google.com/docs/authentication/application-default-credentials
+  # see: https://docs.cloud.google.com/docs/authentication/application-default-credentials
   c.use_application_default_credentials = false
 
   # You can also authenticate using a service account. If "keyfile" is

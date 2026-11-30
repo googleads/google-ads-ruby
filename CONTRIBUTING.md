@@ -79,7 +79,7 @@ time). We automatically generate the majority of our client library code from th
 [protocol buffers](https://github.com/googleapis/googleapis/tree/HEAD/google/ads/googleads)
 that define the API. As a result, the names of certain methods and variables may be
 created automatically. Generated code is generally located in folders named after an API
-version, such as `v26`. We will not be able to accept pull requests for open source
+version, such as `vXX`. We will not be able to accept pull requests for open source
 improvements to the codebase related to generated code. Please share any feedback of this
 nature by [creating an issue](#providing-feedback) as we may be able to make fixes
 to the code generation process internally. We also welcome any pull requests related to
