@@ -428,6 +428,8 @@ end
 #   customer_id: A client customer ID.
 #   customizer_attribute_name: (optional) The name of the customizer attribute to be created.
 def add_responsive_search_ad_full(customer_id, customizer_attribute_name = nil)
+  customer_id = customer_id.to_s.tr('-', '')
+
   # GoogleAdsClient will read a config file from
   # ENV['HOME']/google_ads_config.rb when called without parameters.
   client = Google::Ads::GoogleAds::GoogleAdsClient.new
@@ -522,7 +524,7 @@ if __FILE__ == $0
 
   begin
     add_responsive_search_ad_full(
-      options.fetch(:customer_id).tr('-', ''),
+      options.fetch(:customer_id),
       options[:customizer_attribute_name],
     )
   rescue Google::Ads::GoogleAds::Errors::GoogleAdsError => e
