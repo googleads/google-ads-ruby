@@ -90,7 +90,7 @@ def get_reach_curve(
   end
 
   targeting = client.resource.targeting do |t|
-    t.plannable_location_id = location_id
+    t.plannable_location_ids << location_id
     t.age_range = :AGE_RANGE_18_65_UP
     t.genders << client.resource.gender_info do |gender|
       gender.type = :FEMALE

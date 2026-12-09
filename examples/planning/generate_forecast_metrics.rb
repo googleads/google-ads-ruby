@@ -56,79 +56,46 @@ def generate_forecast_metrics(customer_id)
 
   metrics = response.campaign_forecast_metrics
   puts "Estimated daily clicks: #{metrics.clicks}"
-  puts "Estimated daily impressions: #{metrics.impressions}"
   puts "Estimated daily average CPC: #{metrics.average_cpc_micros}"
 end
 
 def create_campaign_to_forecast(client)
-    campaign_to_forecast = client.resource.campaign_to_forecast do |c|
-        c.keyword_plan_network = :GOOGLE_SEARCH
-
-        c.bidding_strategy = client.resource.campaign_bidding_strategy do |bs|
-            bs.manual_cpc_bidding_strategy = client.resource.manual_cpc_bidding_strategy do |mbs|
-                mbs.max_cpc_bid_micros = 1000000
-            end
-        end
-
-        criterion_bid_modifier = client.resource.criterion_bid_modifier
-
-        # For the list of geo target IDs, see:
-        # https://developers.google.com/google-ads/api/reference/data/geotargets
-        # Geo target constant 2840 is for USA.
-        criterion_bid_modifier.geo_target_constant = client.path.geo_target_constant("2840")
-
-        c.geo_modifiers << criterion_bid_modifier
-
-        # For the list of language criteria IDs, see:
-        # https://developers.google.com/google-ads/api/reference/data/codes-formats#languages
-        # Language criteria 1000 is for English.
-        language_constant = client.path.language_constant("1000")  # English
-        c.language_constants << language_constant
-
-        # Create forecast ad groups based on themes such as creative relevance,
-        # product category, or cost per click.
-        forecast_ad_group = client.resource.forecast_ad_group
-
-        biddable_keyword_1 = client.resource.biddable_keyword do |bk|
-            bk.max_cpc_bid_micros = 1500000
-            bk.keyword = client.resource.keyword_info do |k|
-                k.text = "mars cruise"
-                k.match_type = :BROAD
-              end
-        end
-
-        biddable_keyword_2 = client.resource.biddable_keyword do |bk|
-            bk.max_cpc_bid_micros = 2500000
-            bk.keyword = client.resource.keyword_info do |k|
-                k.text = "cheap cruise"
-                k.match_type = :PHRASE
-              end
-        end
-
-        biddable_keyword_3 = client.resource.biddable_keyword do |bk|
-            bk.max_cpc_bid_micros = 1990000
-            bk.keyword = client.resource.keyword_info do |k|
-                k.text = "cheap cruise"
-                k.match_type = :EXACT
-              end
-        end
-
-        forecast_ad_group.biddable_keywords << biddable_keyword_1
-        forecast_ad_group.biddable_keywords << biddable_keyword_2
-        forecast_ad_group.biddable_keywords << biddable_keyword_3
-
-        # Create and configure a negative keyword, then add it to the forecast ad
-        # group.
-        negative_keyword = client.resource.keyword_info do |k|
-            k.text = "moon walk"
-            k.match_type = :BROAD
-          end
-        forecast_ad_group.negative_keywords << negative_keyword
-
-        c.ad_groups << forecast_ad_group
+  client.resource.campaign_to_forecast do |c|
+    c.bidding_strategy = client.resource.campaign_bidding_strategy do |bs|
+      bs.manual_cpc_bidding_strategy = client.resource.manual_cpc_bidding_strategy do |mbs|
+        mbs.max_cpc_bid_micros = 1_000_000
+      end
     end
 
-    return campaign_to_forecast
+    # For the list of geo target IDs, see:
+    # https://developers.google.com/google-ads/api/reference/data/geotargets
+    # Geo target constant 2840 is for USA.
+    c.geo_target_constants << client.path.geo_target_constant("2840")
+
+    # For the list of language criteria IDs, see:
+    # https://developers.google.com/google-ads/api/reference/data/codes-formats#languages
+    # Language criteria 1000 is for English.
+    c.language_constants << client.path.language_constant("1000")
+
+    # Create forecast ad groups based on themes such as creative relevance,
+    # product category, or cost per click.
+    c.ad_groups << client.resource.forecast_ad_group do |forecast_ad_group|
+      forecast_ad_group.keywords << client.resource.keyword_info do |k|
+        k.text = "mars cruise"
+        k.match_type = :BROAD
+      end
+
+      forecast_ad_group.keywords << client.resource.keyword_info do |k|
+        k.text = "cheap cruise"
+        k.match_type = :PHRASE
+      end
+
+      forecast_ad_group.keywords << client.resource.keyword_info do |k|
+        k.text = "cheap cruise"
+        k.match_type = :EXACT
+      end
+    end
+  end
 end
 # [END generate_forecast_metrics]
 

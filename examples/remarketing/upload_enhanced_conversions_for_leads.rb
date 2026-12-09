@@ -21,6 +21,7 @@
 # and order ID. With this information, Google can tie the conversion to the ad
 # that drove the lead.
 
+require 'digest'
 require 'optparse'
 require 'google/ads/google_ads'
 
@@ -63,11 +64,12 @@ def upload_conversion_with_identifiers(
   # incorrectly_populated_user_identifier.hashed_phone_number = "...""
 
   raw_record = {
-    # Email address that includes a period (.) before the Gmail domain.
-    "email" => "alex.2@example.com",
+    # Email address that includes a period (.) and plus (+) suffix before the
+    # Gmail domain.
+    "email" => "alex.2+myalias@gmail.com",
     # Phone number to be converted to E.164 format, with a leading '+' as
     # required.
-    "phone" => "+1 800 5550102",
+    "phone" => "+1 (800) 555-0102",
     # This example lets you input conversion details as arguments,
     # but in reality you might store this data alongside other user data,
     # so we include it in this sample user record.
@@ -132,7 +134,8 @@ def upload_conversion_with_identifiers(
 
     # Creates a user identifier using the hashed email address, using the
     # normalize and hash method specifically for email addresses.
-    # If using a phone number, use the normalize_and_hash method instead.
+    # If using a phone number, use the normalize_and_hash_phone_number method
+    # instead.
     cc.user_identifiers << client.resource.user_identifier do |ui|
       ui.hashed_email = normalize_and_hash_email(raw_record["email"])
       # Optional: Specifies the user identifier source.
@@ -143,7 +146,7 @@ def upload_conversion_with_identifiers(
     # for it.
     unless raw_record["phone"].nil?
       cc.user_identifiers << client.resource.user_identifier do |ui|
-        ui.hashed_phone_number = normalize_and_hash(raw_record["phone"])
+        ui.hashed_phone_number = normalize_and_hash_phone_number(raw_record["phone"])
       end
     end
   end
@@ -178,16 +181,35 @@ def normalize_and_hash(str)
 end
 
 # Returns the result of normalizing and hashing an email address. For this use
-# case, Google Ads requires removal of any '.' characters preceding 'gmail.com'
-# or 'googlemail.com'.
+# case, Google Ads requires removal of any '.' characters or trailing '+' and
+# characters that follow it from the username portion of the email address if
+# the domain is 'gmail.com' or 'googlemail.com'.
 def normalize_and_hash_email(email)
-  email_parts = email.downcase.split("@")
-  # Removes any '.' characters from the portion of the email address before the
-  # domain if the domain is gmail.com or googlemail.com.
-  if email_parts.last =~ /^(gmail|googlemail)\.com\s*/
-    email_parts[0] = email_parts[0].gsub('.', '')
+  # Removes all whitespace (leading, trailing, and intermediate) from the email
+  # address.
+  normalized_email = email.downcase.gsub(/\s+/, '')
+  username, domain = normalized_email.split('@', 2)
+  if %w[gmail.com googlemail.com].include?(domain)
+    # Removes any '.' characters and any '+' suffix from the username portion
+    # of the email address if the domain is gmail.com or googlemail.com.
+    username = username.delete('.').sub(/\+.*/, '')
+    normalized_email = "#{username}@#{domain}"
   end
-  normalize_and_hash(email_parts.join('@'))
+
+  normalize_and_hash(normalized_email)
+end
+
+# Returns the result of normalizing and hashing a phone number. For this use
+# case, Google Ads requires phone numbers to be in E.164 format.
+def normalize_and_hash_phone_number(phone_number)
+  # Removes non-digit characters and prepends a leading '+' sign.
+  digits_only = phone_number.gsub(/[^0-9]/, '')
+  formatted_phone = "+#{digits_only}"
+  unless formatted_phone.match?(/\A\+[1-9]\d{6,14}\z/)
+    raise ArgumentError, "Phone number must be in E.164 format: #{phone_number}"
+  end
+
+  normalize_and_hash(formatted_phone)
 end
 # [END normalize_and_hash]
 
