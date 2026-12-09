@@ -37,7 +37,7 @@ def upload_store_sales_transactions(
   custom_value,
   item_id,
   merchant_center_account_id,
-  region_code,
+  country_code,
   language_code,
   quantity,
   ad_user_data_consent,
@@ -68,8 +68,13 @@ def upload_store_sales_transactions(
     offline_user_data_job_resource_name,
     conversion_action_id,
     custom_value,
+    item_id,
+    merchant_center_account_id,
+    country_code,
+    language_code,
+    quantity,
     ad_user_data_consent,
-    ad_personalization_consent
+    ad_personalization_consent,
   )
 
   # Issues an asynchronous request to run the offline user data job.
@@ -186,12 +191,27 @@ def add_transactions_to_offline_user_data_job(
   offline_user_data_job_resource_name,
   conversion_action_id,
   custom_value,
+  item_id,
+  merchant_center_account_id,
+  country_code,
+  language_code,
+  quantity,
   ad_user_data_consent,
   ad_personalization_consent)
   # Constructs the operation for each transaction.
   user_data_job_operations = build_offline_user_data_job_operations(
-    client, customer_id, conversion_action_id, custom_value, ad_user_data_consent,
-    ad_personalization_consent)
+    client,
+    customer_id,
+    conversion_action_id,
+    custom_value,
+    item_id,
+    merchant_center_account_id,
+    country_code,
+    language_code,
+    quantity,
+    ad_user_data_consent,
+    ad_personalization_consent,
+  )
 
   # [START enable_warnings_1]
   # Issues a request to add the operations to the offline user data job.
@@ -230,9 +250,10 @@ def add_transactions_to_offline_user_data_job(
 
   # [START enable_warnings_2]
   if response.warning
-    # Convert to a GoogleAdsFailure.
-    warnings = client.decode_warning(response.warning)
-    puts "Encountered #{warnings.errors.size} warning(s)."
+    # Convert to an array of GoogleAdsFailure objects.
+    failures = client.decode_warning(response.warning)
+    warning_count = failures.sum { |failure| failure.errors.size }
+    puts "Encountered #{warning_count} warning(s)."
   end
   # [END enable_warnings_2]
 
@@ -246,16 +267,25 @@ def build_offline_user_data_job_operations(
   customer_id,
   conversion_action_id,
   custom_value,
+  item_id,
+  merchant_center_account_id,
+  country_code,
+  language_code,
+  quantity,
   ad_user_data_consent,
   ad_personalization_consent)
   operations = []
 
-  # Creates the first transaction for upload based on an email address
-  # and state.
+  # Creates the first transaction for upload based on an email address, phone
+  # number, and state.
   operations << client.operation.create_resource.offline_user_data_job do |op|
     op.user_identifiers << client.resource.user_identifier do |id|
       # Email addresses must be normalized and hashed.
-      id.hashed_email = normalize_and_hash("dana@example.com")
+      id.hashed_email = normalize_and_hash_email("dana.2+myalias@gmail.com")
+    end
+    op.user_identifiers << client.resource.user_identifier do |id|
+      # Phone numbers must be normalized and hashed.
+      id.hashed_phone_number = normalize_and_hash_phone_number("+1 (800) 555-0101")
     end
     op.user_identifiers << client.resource.user_identifier do |id|
       id.address_info = client.resource.offline_user_address_info do |info|
@@ -317,10 +347,10 @@ def build_offline_user_data_job_operations(
       if item_id
         t.item_attribute = client.resource.item_attribute do |item|
           item.item_id = item_id
-          item.merchant_id = merchant_center_account_id.to_i
-          item.region_code = region_code
-          item.language_code = language_code
-          item.quantity = quantity.to_i
+          item.merchant_id = merchant_center_account_id.to_i unless merchant_center_account_id.nil?
+          item.country_code = country_code unless country_code.nil?
+          item.language_code = language_code unless language_code.nil?
+          item.quantity = quantity.to_i unless quantity.nil?
         end
       end
     end
@@ -335,6 +365,38 @@ end
 # https://support.google.com/google-ads/answer/7506124.
 def normalize_and_hash(str)
   Digest::SHA256.hexdigest(str.strip.downcase)
+end
+
+# Returns the result of normalizing and hashing an email address. For this use
+# case, Google Ads requires removal of any '.' characters or trailing '+' and
+# characters that follow it from the username portion of the email address if
+# the domain is 'gmail.com' or 'googlemail.com'.
+def normalize_and_hash_email(email)
+  # Removes all whitespace (leading, trailing, and intermediate) from the email
+  # address.
+  normalized_email = email.downcase.gsub(/\s+/, '')
+  username, domain = normalized_email.split('@', 2)
+  if %w[gmail.com googlemail.com].include?(domain)
+    # Removes any '.' characters and any '+' suffix from the username portion
+    # of the email address if the domain is gmail.com or googlemail.com.
+    username = username.delete('.').sub(/\+.*/, '')
+    normalized_email = "#{username}@#{domain}"
+  end
+
+  normalize_and_hash(normalized_email)
+end
+
+# Returns the result of normalizing and hashing a phone number. For this use
+# case, Google Ads requires phone numbers to be in E.164 format.
+def normalize_and_hash_phone_number(phone_number)
+  # Removes non-digit characters and prepends a leading '+' sign.
+  digits_only = phone_number.gsub(/[^0-9]/, '')
+  formatted_phone = "+#{digits_only}"
+  unless formatted_phone.match?(/\A\+[1-9]\d{6,14}\z/)
+    raise ArgumentError, "Phone number must be in E.164 format: #{phone_number}"
+  end
+
+  normalize_and_hash(formatted_phone)
 end
 
 # Retrieves, checks, and prints the status of the offline user data job.
@@ -439,7 +501,7 @@ if __FILE__ == $0
       options[:partner_id] = v
     end
 
-    opts.on('-k' '--custom-key CUSTOM-KEY', String,
+    opts.on('-k', '--custom-key CUSTOM-KEY', String,
       'Only required after creating a custom key and custom values in ' \
       'the account. Custom key and values are used to segment store sales ' \
       'conversions. This measurement can be used to provide more advanced ' \
@@ -447,7 +509,7 @@ if __FILE__ == $0
       options[:custom_key] = v
     end
 
-    opts.on('-v' '--custom-value CUSTOM-VALUE', String,
+    opts.on('-v', '--custom-value CUSTOM-VALUE', String,
       'Only required after creating a custom key and custom values in ' \
       'the account. Custom key and values are used to segment store sales ' \
       'conversions. This measurement can be used to provide more advanced ' \
@@ -468,11 +530,11 @@ if __FILE__ == $0
       options[:merchant_center_account_id] = v
     end
 
-    opts.on('-r', '--region-code REGION-CODE', String,
-      'Optional: Specify a two-letter region code of the location associated ' \
+    opts.on('-r', '--country-code COUNTRY-CODE', String,
+      'Optional: Specify a two-letter country code of the location associated ' \
       'with the feed where your items are uploaded. Only required if ' \
       'uploading with item attributes.') do |v|
-      options[:region_code] = v
+      options[:country_code] = v
     end
 
     opts.on('-L', '--language-code LANGUAGE-CODE', String,
@@ -522,7 +584,7 @@ if __FILE__ == $0
       options[:custom_value],
       options[:item_id],
       options[:merchant_center_account_id],
-      options[:region_code],
+      options[:country_code],
       options[:language_code],
       options[:quantity],
       options[:ad_user_data_consent],

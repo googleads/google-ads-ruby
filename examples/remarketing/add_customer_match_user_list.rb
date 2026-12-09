@@ -219,13 +219,15 @@ def build_offline_user_data_job_operations(client)
     {
       email: 'dana@example.com',
       # Phone number to be converted to E.164 format, with a leading '+' as
-      # required. This includes whitespace that will be removed later.
-      phone: '+1 800 5550100',
+      # required. This includes whitespace, dashes, and parentheses that will be
+      # removed later.
+      phone: '+1 (800) 555-0101',
     },
     # The second user data has an email address, a phone number, and an address.
     {
-      # Email address that includes a period (.) before the Gmail domain.
-      email: 'alex.2@example.com',
+      # Email address that includes a period (.) and plus (+) suffix before the
+      # Gmail domain.
+      email: 'alex.2+myalias@gmail.com',
       # Address that includes all four required elements: first name, last
       # name, country code, and postal code.
       first_name: 'Alex',
@@ -234,7 +236,7 @@ def build_offline_user_data_job_operations(client)
       postal_code: '94045',
       # Phone number to be converted to E.164 format, with a leading '+' as
       # required.
-      phone: '+1 800 5550102',
+      phone: '+1 800-555-0102',
     },
     # The third user data only has an email address.
     {
@@ -247,23 +249,23 @@ def build_offline_user_data_job_operations(client)
     client.resource.user_data do |data|
       if record[:email]
         data.user_identifiers << client.resource.user_identifier do |ui|
-          ui.hashed_email = normalize_and_hash(record[:email], true)
+          ui.hashed_email = normalize_and_hash_email(record[:email])
         end
       end
       if record[:phone]
         data.user_identifiers << client.resource.user_identifier do |ui|
-          ui.hashed_phone_number = normalize_and_hash(record[:phone], true)
+          ui.hashed_phone_number = normalize_and_hash_phone_number(record[:phone])
         end
       end
       if record[:first_name]
         # Check that we have all the required information.
-        missing_keys = [:last_name, :country_code, :postal_code].reject {|key|
+        missing_keys = [:last_name, :country_code, :postal_code].select {|key|
           record[key].nil?
         }
         if missing_keys.empty?
           # If nothing is missing, add the address.
           data.user_identifiers << client.resource.user_identifier do |ui|
-            ui.address_identifier = client.resource.offline_user_address_info do |address|
+            ui.address_info = client.resource.offline_user_address_info do |address|
               address.hashed_first_name = normalize_and_hash(record[:first_name])
               address.hashed_last_name = normalize_and_hash(record[:last_name])
               address.country_code = record[:country_code]
@@ -323,11 +325,40 @@ def check_job_status(client, customer_id, offline_user_data_job)
 end
 # [END add_customer_match_user_list_4]
 
-def normalize_and_hash(str, trim_inner_spaces = false)
-  if trim_inner_spaces
-    str = str.gsub("\s", '')
-  end
+def normalize_and_hash(str)
   Digest::SHA256.hexdigest(str.strip.downcase)
+end
+
+# Returns the result of normalizing and hashing an email address. For this use
+# case, Google Ads requires removal of any '.' characters or trailing '+' and
+# characters that follow it from the username portion of the email address if
+# the domain is 'gmail.com' or 'googlemail.com'.
+def normalize_and_hash_email(email)
+  # Removes all whitespace (leading, trailing, and intermediate) from the email
+  # address.
+  normalized_email = email.downcase.gsub(/\s+/, '')
+  username, domain = normalized_email.split('@', 2)
+  if %w[gmail.com googlemail.com].include?(domain)
+    # Removes any '.' characters and any '+' suffix from the username portion
+    # of the email address if the domain is gmail.com or googlemail.com.
+    username = username.delete('.').sub(/\+.*/, '')
+    normalized_email = "#{username}@#{domain}"
+  end
+
+  normalize_and_hash(normalized_email)
+end
+
+# Returns the result of normalizing and hashing a phone number. For this use
+# case, Google Ads requires phone numbers to be in E.164 format.
+def normalize_and_hash_phone_number(phone_number)
+  # Removes non-digit characters and prepends a leading '+' sign.
+  digits_only = phone_number.gsub(/[^0-9]/, '')
+  formatted_phone = "+#{digits_only}"
+  unless formatted_phone.match?(/\A\+[1-9]\d{6,14}\z/)
+    raise ArgumentError, "Phone number must be in E.164 format: #{phone_number}"
+  end
+
+  normalize_and_hash(formatted_phone)
 end
 
 if __FILE__ == $0

@@ -3001,6 +3001,25 @@ module Google
               end
 
               ##
+              # Create a fully-qualified PartnerMatchUserListView resource string.
+              #
+              # The resource will be in the following format:
+              #
+              # `customers/{customer_id}/partnerMatchUserListViews/{user_list_id}~{partner_customer_id}`
+              #
+              # @param customer_id [String]
+              # @param user_list_id [String]
+              # @param partner_customer_id [String]
+              #
+              # @return [::String]
+              def partner_match_user_list_view_path customer_id:, user_list_id:, partner_customer_id:
+                raise ::ArgumentError, "customer_id cannot contain /" if customer_id.to_s.include? "/"
+                raise ::ArgumentError, "user_list_id cannot contain /" if user_list_id.to_s.include? "/"
+
+                "customers/#{customer_id}/partnerMatchUserListViews/#{user_list_id}~#{partner_customer_id}"
+              end
+
+              ##
               # Create a fully-qualified PaymentsAccount resource string.
               #
               # The resource will be in the following format:
