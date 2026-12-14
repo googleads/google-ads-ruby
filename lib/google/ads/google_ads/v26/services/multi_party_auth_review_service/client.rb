@@ -217,8 +217,8 @@ module Google
               #   @param customer_id [::String]
               #     Required. The ID of the customer.
               #   @param operations [::Array<::Google::Ads::GoogleAds::V26::Services::ResolveMultiPartyAuthReviewOperation, ::Hash>]
-              #     Required. The operations to perform. Currently only one operation is
-              #     supported.
+              #     Required. The operations to perform. There is a limit of 100 operations per
+              #     request.
               #
               # @yield [response, operation] Access the result along with the RPC operation
               # @yieldparam response [::Google::Ads::GoogleAds::V26::Services::ResolveMultiPartyAuthReviewResponse]
