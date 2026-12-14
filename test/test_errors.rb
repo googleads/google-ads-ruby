@@ -30,6 +30,20 @@ class TestErrors < Minitest::Test
     assert_equal(1, index)
   end
 
+  def test_error_index_for_mutate_operations
+    error = build_error(operations_field_name: 'mutate_operations')
+    index = Google::Ads::GoogleAds::Errors.index(error)
+
+    assert_equal(1, index)
+  end
+
+  def test_error_index_without_operations
+    error = build_error(operations_field_name: 'customer_id')
+    index = Google::Ads::GoogleAds::Errors.index(error)
+
+    assert_nil(index)
+  end
+
   def test_message
     error = build_error
     message = Google::Ads::GoogleAds::Errors.message(error)
@@ -70,11 +84,11 @@ class TestErrors < Minitest::Test
     assert_equal(expected, error_code.inspect)
   end
 
-  def build_error
+  def build_error(operations_field_name: 'operations')
     Google::Ads::GoogleAds::V26::Errors::GoogleAdsError.new.tap do |error|
       location = Google::Ads::GoogleAds::V26::Errors::ErrorLocation.new
       path1 = Google::Ads::GoogleAds::V26::Errors::ErrorLocation::FieldPathElement.new
-      path1.field_name = 'operations'
+      path1.field_name = operations_field_name
       path1.index = 1
       path2 = Google::Ads::GoogleAds::V26::Errors::ErrorLocation::FieldPathElement.new
       path2.field_name = 'create'
