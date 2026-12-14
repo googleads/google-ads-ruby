@@ -32,6 +32,7 @@
 require 'optparse'
 require 'date'
 require 'open-uri'
+require 'securerandom'
 require 'google/ads/google_ads'
 
 # We specify temporary IDs that are specific to a single mutate request.
@@ -236,6 +237,23 @@ def create_performance_max_campaign_operation(
       today = Date.today
       c.start_date_time = (today + 1).strftime('%Y-%m-%d 00:00:00')
       c.end_date_time = today.next_year.strftime('%Y-%m-%d 23:59:59')
+
+      # [START add_performance_max_text_guidelines]
+      c.text_guidelines = client.resource.text_guidelines do |guidelines|
+        # Specify a list of terms that should not be used in any auto-generated
+        # text assets.
+        guidelines.term_exclusions << 'cheap'
+        guidelines.term_exclusions << 'free'
+
+        # Specify freeform messaging restriction prompts that apply to all
+        # auto-generated text assets.
+        guidelines.messaging_restrictions <<
+          client.resource.messaging_restriction do |restriction|
+            restriction.restriction_text = "Don't mention competitor names"
+            restriction.restriction_type = :RESTRICTION_BASED_EXCLUSION
+          end
+      end
+      # [END add_performance_max_text_guidelines]
     end
   end
 end
@@ -603,32 +621,52 @@ def create_and_link_brand_assets(
 end
 # [END create_and_link_brand_assets]
 
-# [START add_performance_max_campaign_9]
-# Create a list of MutateOperations that create AssetGroupSignals.
+# Creates a list of MutateOperations that create AssetGroupSignals.
 def create_asset_group_signal_operations(client, customer_id, audience_id)
+  asset_group_resource_name = client.path.asset_group(
+    customer_id,
+    ASSET_GROUP_TEMPORARY_ID,
+  )
   operations = []
-  return operations if audience_id.nil?
 
+  unless audience_id.to_s.empty?
+    # Create an audience asset group signal.
+    # To learn more about Audience Signals, see:
+    # https://developers.google.com/google-ads/api/performance-max/asset-group-signals#audiences
+    # [START add_performance_max_campaign_9]
+    operations << client.operation.mutate do |m|
+      m.asset_group_signal_operation = client.operation.create_resource.
+          asset_group_signal do |ags|
+        ags.asset_group = asset_group_resource_name
+        ags.audience = client.resource.audience_info do |ai|
+          ai.audience = client.path.audience(customer_id, audience_id)
+        end
+      end
+    end
+    # [END add_performance_max_campaign_9]
+  end
+
+  # Create a search theme asset group signal.
+  # To learn more about Search Themes Signals, see:
+  # https://developers.google.com/google-ads/api/performance-max/asset-group-signals#search-themes
+  # [START add_performance_max_campaign_10]
   operations << client.operation.mutate do |m|
     m.asset_group_signal_operation = client.operation.create_resource.
         asset_group_signal do |ags|
-      ags.asset_group = client.path.asset_group(
-        customer_id,
-        ASSET_GROUP_TEMPORARY_ID,
-      )
-      ags.audience = client.resource.audience_info do |ai|
-        ai.audience = client.path.audience(customer_id, audience_id)
+      ags.asset_group = asset_group_resource_name
+      ags.search_theme = client.resource.search_theme_info do |sti|
+        sti.text = "travel"
       end
     end
   end
+  # [END add_performance_max_campaign_10]
 
   operations
 end
-# [END add_performance_max_campaign_9]
 
 # Loads image data from a URL.
 def get_image_bytes(url)
-  URI.open(url).read
+  URI(url).open(&:read)
 end
 
 # Prints the details of a MutateGoogleAdsResponse.

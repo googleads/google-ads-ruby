@@ -16,12 +16,15 @@
 # limitations under the License.
 #
 # This example shows how to create a Smart campaign.
+#
+# Note: Starting September 23, 2026, creating new Smart campaigns is deprecated
+# and returns SmartCampaignError.CREATION_FAILED in Google Ads API v24 and
+# later. Existing Smart campaigns can still be updated or migrated to
+# Performance Max using SmartCampaignSettingService.GeneratePMaxDraftCampaign.
 # More details on Smart campaigns can be found here:
-# https://support.google.com/google-ads/answer/7652860
+# https://developers.google.com/google-ads/api/docs/smart-campaigns/overview
 
 require 'optparse'
-require 'date'
-require 'open-uri'
 require 'google/ads/google_ads'
 
 def add_smart_campaign(
@@ -348,13 +351,13 @@ def get_ad_suggestions(client, customer_id, suggestion_info)
   return nil if ad_suggestions.nil?
 
   puts 'The following headlines were suggested:'
-  ad_suggestions.headlines.each do  |headline|
-    puts "\t#{headline.text || '<None>'}"
+  ad_suggestions.headlines.each do |headline|
+    puts "\t#{headline.text.empty? ? '<None>' : headline.text}"
   end
 
   puts 'And the following descriptions were suggested:'
   ad_suggestions.descriptions.each do |description|
-    puts "\t#{description.text || '<None>'}"
+    puts "\t#{description.text.empty? ? '<None>' : description.text}"
   end
 
   ad_suggestions
@@ -548,7 +551,7 @@ def create_ad_group_ad_operation(client, customer_id, ad_suggestions)
           # assets. If no headlines or descriptions were suggested, then we manually
           # add some, otherwise this operation will generate an INVALID_ARGUMENT
           # error. Individual workflows will likely vary here.
-          sca.headlines += ad_suggestions.headlines.filter(&:text) if ad_suggestions
+          sca.headlines += ad_suggestions.headlines.reject { |h| h.text.empty? } if ad_suggestions
           if sca.headlines.size < REQUIRED_NUM_HEADLINES
             (REQUIRED_NUM_HEADLINES - sca.headlines.size).times do |i|
               sca.headlines << client.resource.ad_text_asset do |asset|
@@ -557,7 +560,7 @@ def create_ad_group_ad_operation(client, customer_id, ad_suggestions)
             end
           end
 
-          sca.descriptions += ad_suggestions.descriptions.filter(&:text) if ad_suggestions
+          sca.descriptions += ad_suggestions.descriptions.reject { |d| d.text.empty? } if ad_suggestions
           if sca.descriptions.size < REQUIRED_NUM_DESCRIPTIONS
             (REQUIRED_NUM_DESCRIPTIONS - sca.descriptions.size).times do |i|
               sca.descriptions << client.resource.ad_text_asset do |asset|

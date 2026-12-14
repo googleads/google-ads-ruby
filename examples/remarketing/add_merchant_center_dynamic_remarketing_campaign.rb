@@ -193,7 +193,7 @@ def upload_asset(client, customer_id, image_url, image_name)
     a.name = image_name
     a.type = :IMAGE
     a.image_asset = client.resource.image_asset do |image|
-      image.data = open(image_url) { |f| f.read }
+      image.data = URI(image_url).open(&:read)
     end
   end
 
