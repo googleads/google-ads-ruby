@@ -1,3 +1,9 @@
+46.3.0
+------
+- Added support for version 26.3 of the Google Ads API: https://developers.google.com/google-ads/api/docs/release-notes
+- Added new examples: `add_local_services_pmax_campaign`, `apply_incentive`, `configure_customer_lifecycle_goals`, `fetch_and_approve_pending_multi_party_auth_reviews`, `fetch_incentives`, `generate_assets`, `generate_benchmarks_metrics`, `generate_creator_insights`, `manage_product_and_data_links`, `migrate_smart_campaign_to_pmax`, and `set_budget_network_prioritization`.
+- Updated examples for MPA support, PMax text guidelines and search theme signals, forecast metrics, reach forecasting, smart campaign deprecation, and remarketing email/phone/field fixes.
+
 46.2.0
 ------
 - Added support for version 26.2 of the Google Ads API: https://developers.google.com/google-ads/api/docs/release-notes
