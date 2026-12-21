@@ -28,6 +28,8 @@
 # - You must have at least one conversion action in the account.
 # For more about conversion actions, see
 # https://developers.google.com/google-ads/api/docs/conversions/overview#conversion_actions.
+# - You must have a Hotel Center account linked to your Google Ads account so
+#   an enabled HOTEL_PROPERTY asset set is provisioned automatically.
 #
 # Notes:
 # - This example uses the default customer conversion goals.
@@ -95,17 +97,17 @@ def add_performance_max_for_travel_goals(customer_id, place_id)
   # ENV['HOME']/google_ads_config.rb when called without parameters
   client = Google::Ads::GoogleAds::GoogleAdsClient.new
 
-  # Creates a hotel property asset set, which will be used later to link with a
-  # newly created campaign.
+  # Retrieves an existing Hotel Center-linked hotel property asset set, which
+  # will be used later to link with a newly created campaign.
   hotel_property_asset_set_resource_name =
-    create_hotel_asset_set(client, customer_id)
+    get_hotel_asset_set(client, customer_id)
 
-  # Creates a hotel property asset and link it with the previously created hotel property
-  # asset set. This asset will also be linked to an asset group in the later steps.
-  # In the real-world scenario, you'd need to create many assets for all your hotel
-  # properties. We use one hotel property here for simplicity.
-  # Both asset and asset set need to be created before creating a campaign,
-  # so we cannot bundle them with other mutate operations below.
+  # Creates a hotel property asset and links it with the retrieved hotel
+  # property asset set. This asset will also be linked to an asset group in the
+  # later steps. In the real-world scenario, you'd need to create many assets
+  # for all your hotel properties. We use one hotel property here for
+  # simplicity. The hotel asset must be created before creating a campaign,
+  # so we cannot bundle it with other mutate operations below.
   hotel_property_asset_resource_name =
     create_hotel_asset(
       client,
@@ -180,26 +182,44 @@ def add_performance_max_for_travel_goals(customer_id, place_id)
 end
 # [END add_performance_max_for_travel_campaign]
 
-# [START create_hotel_asset_set]
-# Creates a hotel property asset set.
-def create_hotel_asset_set(client, customer_id)
-  operation =
-    client.operation.create_resource.asset_set do |asset_set|
-      asset_set.name = "My Hotel propery asset set #{Time.now}"
-      asset_set.type = :HOTEL_PROPERTY
+# [START get_hotel_asset_set]
+# Retrieves a Hotel Center-linked hotel property asset set.
+# HOTEL_PROPERTY asset sets are automatically provisioned when you link a
+# Hotel Center account to Google Ads; external callers cannot create them via
+# AssetSetService.MutateAssetSets.
+def get_hotel_asset_set(client, customer_id)
+  query = <<~QUERY
+    SELECT
+      asset_set.resource_name,
+      asset_set.hotel_property_data.hotel_center_id
+    FROM asset_set
+    WHERE
+      asset_set.type = 'HOTEL_PROPERTY'
+      AND asset_set.status = 'ENABLED'
+  QUERY
+
+  responses = client.service.google_ads.search_stream(
+    customer_id: customer_id,
+    query: query
+  )
+
+  responses.each do |response|
+    response.results.each do |row|
+      if row.asset_set.hotel_property_data&.hotel_center_id.to_i > 0
+        resource_name = row.asset_set.resource_name
+        puts "Found a Hotel Center-linked hotel property asset set with " \
+             "resource name: '#{resource_name}'"
+        return resource_name
+      end
     end
+  end
 
-  # Sends the mutate request.
-  response =
-    client.service.asset_set.mutate_asset_sets(
-      customer_id: customer_id,
-      operations: [operation]
-    )
-
-  # Prints some information about the response.
-  response.results.first.resource_name
+  raise "No enabled HOTEL_PROPERTY asset set linked to a Hotel Center account " \
+        "was found for customer ID '#{customer_id}'. Link a Hotel Center " \
+        "account to Google Ads before creating a Performance Max for travel " \
+        "goals campaign."
 end
-# [END create_hotel_asset_set]
+# [END get_hotel_asset_set]
 
 # [START create_hotel_asset]
 # Creates a hotel property asset using the specified place ID.
