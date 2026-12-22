@@ -79,6 +79,7 @@ def add_demand_gen_campaign(customer_id, video_id)
   puts "Created campaign with resource name '#{response.mutate_operation_responses.first.campaign_result.resource_name}'"
 end
 
+# [START add_demand_gen_campaign_budget]
 def create_campaign_budget_operation(client, budget_resource_name)
   # Creates a campaign budget.
   client.operation.create_resource.campaign_budget do |cb|
@@ -95,6 +96,7 @@ def create_campaign_budget_operation(client, budget_resource_name)
     cb.resource_name = budget_resource_name
   end
 end
+# [END add_demand_gen_campaign_budget]
 
 # [START add_demand_gen_campaign_2]
 def create_demand_gen_campaign_operation(client, campaign_resource_name, budget_resource_name)
