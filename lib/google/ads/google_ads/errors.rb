@@ -49,7 +49,9 @@ module Google
         # Return nil if not found
         # Return Integer: index of the error
         def self.index(error)
-          path = error.location.field_path_elements.find {|elt| elt.field_name == OPERATIONS }
+          path = error.location.field_path_elements.find do |elt|
+            OPERATIONS_FIELD_NAMES.include?(elt.field_name)
+          end
           if path
             ret = path.index
             # TODO: Once v5 is sunset, we can always just return path.index.
@@ -124,6 +126,11 @@ module Google
         end
         MEANINGLESS_PATHS = %w(operations create update remove)
         OPERATIONS = "operations"
+        # Bulk mutate requests (GoogleAdsService#mutate and
+        # BatchJobService#add_batch_job_operations) name their repeated
+        # operations field "mutate_operations" instead of "operations".
+        MUTATE_OPERATIONS = "mutate_operations"
+        OPERATIONS_FIELD_NAMES = [OPERATIONS, MUTATE_OPERATIONS].freeze
       end
     end
   end
