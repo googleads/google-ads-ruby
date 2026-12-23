@@ -17,80 +17,99 @@
 #
 # This example configures account-level customer lifecycle goals (New Customer
 # Acquisition, Customer Retention, and Loyalty Retention) using GoalService and
-# attaches a campaign-level override configuration using
-# CampaignGoalConfigService.
+# attaches campaign-level configurations using CampaignGoalConfigService.
 #
-# Note: If your account uses cross-account conversion tracking, configure
-# account-level Goal resources in the conversion manager account while keeping
-# CampaignGoalConfig resources in the client advertising account.
+# Prerequisites:
+# - An account can have at most one Goal per lifecycle goal type, and
+#   GoalService does not support removing goals. Re-running creation on an
+#   account that already has a goal of that type fails with
+#   GoalError.*_GOAL_ALREADY_EXISTS; query existing goals with GoogleAdsService
+#   and update them instead.
+# - Pass a Performance Max or Shopping campaign ID when enabling
+#   --configure-retention-goal or --configure-loyalty-goal. Loyalty member
+#   benefits in PLAs are not supported on Search campaigns, and Customer
+#   Retention requires Customer Match user list eligibility.
+# - If your account uses cross-account conversion tracking, configure
+#   account-level Goal resources in the conversion manager account while
+#   keeping CampaignGoalConfig resources in the client advertising account.
+#   This example targets a single --customer-id for both services.
 
 require 'optparse'
 require 'google/ads/google_ads'
 
-# [START configure_customer_lifecycle_goals]
-LIFECYCLE_NCA_ADDITIONAL_VALUE = 50.0
-LIFECYCLE_NCA_HIGH_LTV_VALUE = 100.0
-LIFECYCLE_CAMPAIGN_NCA_OVERRIDE_VALUE = 60.0
-LIFECYCLE_RETENTION_ADDITIONAL_VALUE = 40.0
-LIFECYCLE_RETENTION_HIGH_LTV_VALUE = 80.0
-LIFECYCLE_LOYALTY_MULTIPLIER = 1.5
-
 def configure_customer_lifecycle_goals(
   customer_id,
   campaign_id,
-  configure_loyalty_goal = false,
-  configure_retention_goal = false
+  configure_retention_goal = false,
+  configure_loyalty_goal = false
 )
-  cleaned_campaign_id = Integer(campaign_id.to_s.strip, 10).to_s
+  cleaned_customer_id = customer_id.to_s.strip.tr('-', '')
+  cleaned_campaign_id = campaign_id.to_s.strip
+  unless /\A\d{1,10}\z/.match?(cleaned_customer_id)
+    raise ArgumentError, "Invalid customer_id '#{customer_id}': expected digits (with optional hyphens)."
+  end
+  unless /\A\d+\z/.match?(cleaned_campaign_id)
+    raise ArgumentError, "Invalid campaign_id '#{campaign_id}': expected a positive integer."
+  end
 
   # GoogleAdsClient will read a config file from
   # ENV['HOME']/google_ads_config.rb when called without parameters.
   client = Google::Ads::GoogleAds::GoogleAdsClient.new
-  cleaned_customer_id = customer_id.to_s.tr('-', '')
+  campaign_resource_name = client.path.campaign(
+    customer_id: cleaned_customer_id,
+    campaign_id: cleaned_campaign_id,
+  )
 
-  nca_goal_resource_name = upsert_new_customer_acquisition_goal(
+  # Note: Each helper below calls client.service.* and sends a single operation
+  # so the [START]/[END] snippets remain self-contained. In production code,
+  # cache goal_service = client.service.goal and
+  # campaign_goal_config_service = client.service.campaign_goal_config across
+  # requests to avoid repeated channel/token setup, and batch independent
+  # operations into a single mutate call.
+  nca_goal_resource_name = create_nca_goal(client, cleaned_customer_id)
+  update_nca_goal(client, cleaned_customer_id, nca_goal_resource_name)
+  create_campaign_nca_config(
     client,
     cleaned_customer_id,
+    nca_goal_resource_name,
+    campaign_resource_name,
   )
 
   if configure_retention_goal
-    upsert_customer_retention_goal(client, cleaned_customer_id)
+    retention_goal_resource_name = create_retention_goal(client, cleaned_customer_id)
+    create_campaign_retention_config(
+      client,
+      cleaned_customer_id,
+      retention_goal_resource_name,
+      campaign_resource_name,
+    )
   end
 
   if configure_loyalty_goal
-    upsert_loyalty_retention_goal(client, cleaned_customer_id)
+    loyalty_goal_resource_name = create_loyalty_retention_goal(client, cleaned_customer_id)
+    create_campaign_loyalty_retention_config(
+      client,
+      cleaned_customer_id,
+      loyalty_goal_resource_name,
+      campaign_resource_name,
+    )
   end
-
-  upsert_campaign_nca_goal_config(
-    client,
-    cleaned_customer_id,
-    cleaned_campaign_id,
-    nca_goal_resource_name,
-  )
 end
 
-def upsert_new_customer_acquisition_goal(client, customer_id)
-  existing_resource_name = find_existing_goal_resource_name(
-    client,
-    customer_id,
-    'NEW_CUSTOMER_ACQUISITION',
-  )
-
-  nca_settings = build_nca_goal_settings(
-    client,
-    LIFECYCLE_NCA_ADDITIONAL_VALUE,
-    LIFECYCLE_NCA_HIGH_LTV_VALUE,
-  )
-
-  operation = if existing_resource_name
-    client.operation.update_resource.goal(existing_resource_name) do |goal|
-      goal.new_customer_acquisition_goal_settings = nca_settings
-    end
-  else
-    client.operation.create_resource.goal do |goal|
-      goal.goal_type = :NEW_CUSTOMER_ACQUISITION
-      goal.new_customer_acquisition_goal_settings = nca_settings
-    end
+# [START create_nca_goal]
+def create_nca_goal(client, customer_id)
+  # Do not set goal.goal_type; it is output-only and inferred from
+  # new_customer_acquisition_goal_settings.
+  operation = client.operation.create_resource.goal do |goal|
+    goal.new_customer_acquisition_goal_settings =
+      client.resource.new_customer_acquisition_goal do |nca|
+        nca.value_settings =
+          client.resource.customer_lifecycle_optimization_value_settings do |vs|
+            vs.additional_value = 50.0
+            # High lifetime value must be greater than additional_value.
+            vs.additional_high_lifetime_value = 100.0
+          end
+      end
   end
 
   response = client.service.goal.mutate_goals(
@@ -98,176 +117,169 @@ def upsert_new_customer_acquisition_goal(client, customer_id)
     operations: [operation],
   )
   goal_resource_name = response.results.first.resource_name
-  action = existing_resource_name ? 'Updated' : 'Created'
-  puts "#{action} New Customer Acquisition goal: '#{goal_resource_name}'"
+  puts "Created New Customer Acquisition goal: '#{goal_resource_name}'."
   goal_resource_name
 end
+# [END create_nca_goal]
 
-def upsert_customer_retention_goal(client, customer_id)
-  existing_resource_name = find_existing_goal_resource_name(
-    client,
-    customer_id,
-    'CUSTOMER_RETENTION',
-  )
-
-  retention_settings = client.resource.retention_goal do |rg|
-    rg.value_settings =
-      client.resource.customer_lifecycle_optimization_value_settings do |vs|
-        vs.additional_value = LIFECYCLE_RETENTION_ADDITIONAL_VALUE
-        vs.additional_high_lifetime_value = LIFECYCLE_RETENTION_HIGH_LTV_VALUE
+# [START update_nca_goal]
+def update_nca_goal(client, customer_id, goal_resource_name)
+  operation = client.operation.update_resource.goal(goal_resource_name) do |goal|
+    goal.new_customer_acquisition_goal_settings =
+      client.resource.new_customer_acquisition_goal do |nca|
+        nca.value_settings =
+          client.resource.customer_lifecycle_optimization_value_settings do |vs|
+            vs.additional_value = 55.0
+            vs.additional_high_lifetime_value = 110.0
+          end
       end
-  end
-
-  operation = if existing_resource_name
-    client.operation.update_resource.goal(existing_resource_name) do |goal|
-      goal.retention_goal_settings = retention_settings
-    end
-  else
-    client.operation.create_resource.goal do |goal|
-      goal.goal_type = :CUSTOMER_RETENTION
-      goal.retention_goal_settings = retention_settings
-    end
   end
 
   response = client.service.goal.mutate_goals(
     customer_id: customer_id,
     operations: [operation],
   )
-  action = existing_resource_name ? 'Updated' : 'Created'
-  puts "#{action} Customer Retention goal: '#{response.results.first.resource_name}'"
+  puts "Updated New Customer Acquisition goal: '#{response.results.first.resource_name}'."
 end
+# [END update_nca_goal]
 
-def upsert_loyalty_retention_goal(client, customer_id)
-  existing_resource_name = find_existing_goal_resource_name(
-    client,
-    customer_id,
-    'LOYALTY_RETENTION',
-  )
-
-  loyalty_settings = client.resource.loyalty_retention_goal do |lr|
-    lr.value_settings =
-      client.resource.customer_lifecycle_optimization_value_settings do |vs|
-        vs.value_multiplier = LIFECYCLE_LOYALTY_MULTIPLIER
+# [START create_retention_goal]
+def create_retention_goal(client, customer_id)
+  # Do not set goal.goal_type; it is output-only and inferred from
+  # retention_goal_settings.
+  operation = client.operation.create_resource.goal do |goal|
+    goal.retention_goal_settings =
+      client.resource.retention_goal do |rg|
+        rg.value_settings =
+          client.resource.customer_lifecycle_optimization_value_settings do |vs|
+            vs.additional_value = 50.0
+            # High lifetime value must be greater than additional_value.
+            vs.additional_high_lifetime_value = 100.0
+          end
       end
-  end
-
-  operation = if existing_resource_name
-    client.operation.update_resource.goal(existing_resource_name) do |goal|
-      goal.loyalty_retention_goal_settings = loyalty_settings
-    end
-  else
-    client.operation.create_resource.goal do |goal|
-      goal.goal_type = :LOYALTY_RETENTION
-      goal.loyalty_retention_goal_settings = loyalty_settings
-    end
   end
 
   response = client.service.goal.mutate_goals(
     customer_id: customer_id,
     operations: [operation],
   )
-  action = existing_resource_name ? 'Updated' : 'Created'
-  puts "#{action} Loyalty Retention goal: '#{response.results.first.resource_name}'"
+  goal_resource_name = response.results.first.resource_name
+  puts "Created Customer Retention goal: '#{goal_resource_name}'."
+  goal_resource_name
 end
+# [END create_retention_goal]
 
-def upsert_campaign_nca_goal_config(
+# [START create_loyalty_retention_goal]
+def create_loyalty_retention_goal(client, customer_id)
+  # Do not set goal.goal_type; it is output-only and inferred from
+  # loyalty_retention_goal_settings.
+  operation = client.operation.create_resource.goal do |goal|
+    goal.loyalty_retention_goal_settings =
+      client.resource.loyalty_retention_goal do |lr|
+        lr.value_settings =
+          client.resource.customer_lifecycle_optimization_value_settings do |vs|
+            vs.value_multiplier = 1.5
+          end
+      end
+  end
+
+  response = client.service.goal.mutate_goals(
+    customer_id: customer_id,
+    operations: [operation],
+  )
+  goal_resource_name = response.results.first.resource_name
+  puts "Created Loyalty Retention goal: '#{goal_resource_name}'."
+  goal_resource_name
+end
+# [END create_loyalty_retention_goal]
+
+# [START create_campaign_nca_config]
+def create_campaign_nca_config(
   client,
   customer_id,
-  campaign_id,
-  goal_resource_name
+  goal_resource_name,
+  campaign_resource_name
 )
-  campaign_resource_name = client.path.campaign(customer_id, campaign_id)
-  existing_config_rn = find_existing_campaign_goal_config(
-    client,
-    customer_id,
-    campaign_resource_name,
-    goal_resource_name,
-  )
-
-  # Set only additional_value on the campaign override so this configuration
-  # works across all eligible campaign types (campaign-level
-  # additional_high_lifetime_value overrides are supported only on Performance
-  # Max campaigns).
-  campaign_nca_settings =
-    client.resource.campaign_new_customer_acquisition_goal_settings do |settings|
-      settings.target_option = :TARGET_ALL
-      settings.value_settings_override =
-        client.resource.customer_lifecycle_optimization_value_settings do |vs|
-          vs.additional_value = LIFECYCLE_CAMPAIGN_NCA_OVERRIDE_VALUE
-        end
-    end
-
-  operation = if existing_config_rn
-    client.operation.update_resource.campaign_goal_config(existing_config_rn) do |cfg|
-      cfg.campaign_new_customer_acquisition_settings = campaign_nca_settings
-    end
-  else
-    client.operation.create_resource.campaign_goal_config do |cfg|
-      cfg.campaign = campaign_resource_name
-      cfg.goal = goal_resource_name
-      cfg.campaign_new_customer_acquisition_settings = campaign_nca_settings
-    end
+  operation = client.operation.create_resource.campaign_goal_config do |cfg|
+    cfg.campaign = campaign_resource_name
+    cfg.goal = goal_resource_name
+    cfg.campaign_new_customer_acquisition_settings =
+      client.resource.campaign_new_customer_acquisition_goal_settings do |settings|
+        # Set the target option to target both new and existing customers.
+        settings.target_option = :TARGET_ALL
+        # Optionally override value settings. Set only additional_value so this
+        # configuration works across all eligible campaign types.
+        settings.value_settings_override =
+          client.resource.customer_lifecycle_optimization_value_settings do |vs|
+            vs.additional_value = 60.0
+          end
+      end
   end
 
   response = client.service.campaign_goal_config.mutate_campaign_goal_configs(
     customer_id: customer_id,
     operations: [operation],
   )
-  action = existing_config_rn ? 'Updated' : 'Created'
-  puts "#{action} campaign lifecycle goal config: " \
-    "'#{response.results.first.resource_name}'"
+  puts "Created campaign NCA goal config: '#{response.results.first.resource_name}'."
 end
+# [END create_campaign_nca_config]
 
-def build_nca_goal_settings(client, additional_value, high_ltv_value)
-  client.resource.new_customer_acquisition_goal do |nca|
-    nca.value_settings =
-      client.resource.customer_lifecycle_optimization_value_settings do |vs|
-        vs.additional_value = additional_value
-        # High lifetime value must be greater than additional_value.
-        vs.additional_high_lifetime_value = high_ltv_value
-      end
-  end
-end
-
-def find_existing_goal_resource_name(client, customer_id, goal_type)
-  query = <<~QUERY
-    SELECT
-      goal.resource_name
-    FROM goal
-    WHERE goal.goal_type = '#{goal_type}'
-    LIMIT 1
-  QUERY
-
-  response = client.service.google_ads.search(
-    customer_id: customer_id,
-    query: query,
-  )
-  response.first&.goal&.resource_name
-end
-
-def find_existing_campaign_goal_config(
+# [START create_campaign_retention_config]
+def create_campaign_retention_config(
   client,
   customer_id,
-  campaign_resource_name,
-  goal_resource_name
+  goal_resource_name,
+  campaign_resource_name
 )
-  query = <<~QUERY
-    SELECT
-      campaign_goal_config.resource_name
-    FROM campaign_goal_config
-    WHERE
-      campaign_goal_config.campaign = '#{campaign_resource_name}'
-      AND campaign_goal_config.goal = '#{goal_resource_name}'
-    LIMIT 1
-  QUERY
+  operation = client.operation.create_resource.campaign_goal_config do |cfg|
+    cfg.campaign = campaign_resource_name
+    cfg.goal = goal_resource_name
+    cfg.campaign_retention_settings =
+      client.resource.campaign_retention_goal_settings do |settings|
+        # Defaults to :TARGET_ALL. Setting :TARGET_SPECIFIC (retention-only
+        # mode) requires allowlist access, disallows value overrides, and cannot
+        # be combined with NCA or Loyalty Retention value configs on the same
+        # campaign.
+        settings.target_option = :TARGET_ALL
+      end
+  end
 
-  response = client.service.google_ads.search(
+  response = client.service.campaign_goal_config.mutate_campaign_goal_configs(
     customer_id: customer_id,
-    query: query,
+    operations: [operation],
   )
-  response.first&.campaign_goal_config&.resource_name
+  puts "Created campaign retention goal config: '#{response.results.first.resource_name}'."
 end
-# [END configure_customer_lifecycle_goals]
+# [END create_campaign_retention_config]
+
+# [START create_campaign_loyalty_retention_config]
+def create_campaign_loyalty_retention_config(
+  client,
+  customer_id,
+  goal_resource_name,
+  campaign_resource_name
+)
+  operation = client.operation.create_resource.campaign_goal_config do |cfg|
+    cfg.campaign = campaign_resource_name
+    cfg.goal = goal_resource_name
+    cfg.campaign_loyalty_retention_settings =
+      client.resource.campaign_loyalty_retention_goal_settings do |settings|
+        # Enable bid adjustments and targeted loyalty benefits in PLAs.
+        # Note: show_targeted_loyalty_member_benefits_in_pla is supported for
+        # Performance Max and Shopping campaigns, not Search campaigns.
+        settings.enable_bid_adjustments_for_loyalty_members = true
+        settings.show_targeted_loyalty_member_benefits_in_pla = true
+      end
+  end
+
+  response = client.service.campaign_goal_config.mutate_campaign_goal_configs(
+    customer_id: customer_id,
+    operations: [operation],
+  )
+  puts 'Created campaign loyalty retention goal config: ' \
+    "'#{response.results.first.resource_name}'."
+end
+# [END create_campaign_loyalty_retention_config]
 
 if __FILE__ == $PROGRAM_NAME
   options = {}
@@ -281,8 +293,8 @@ if __FILE__ == $PROGRAM_NAME
   # Running the example with -h will print the command line usage.
   options[:customer_id] = 'INSERT_CUSTOMER_ID_HERE'
   options[:campaign_id] = 'INSERT_CAMPAIGN_ID_HERE'
-  options[:configure_loyalty_goal] = false
   options[:configure_retention_goal] = false
+  options[:configure_loyalty_goal] = false
 
   opt_parser = OptionParser.new do |opts|
     opts.banner = "Usage: #{File.basename(__FILE__)} [options]"
@@ -295,17 +307,19 @@ if __FILE__ == $PROGRAM_NAME
     end
 
     opts.on('-c', '--campaign-id CAMPAIGN-ID', String,
-      'The campaign ID to attach the lifecycle goal configuration to.') do |v|
+      'The ID of a supported campaign (for example, Performance Max or Shopping) ' \
+      'to attach the lifecycle goal configuration to.') do |v|
       options[:campaign_id] = v
     end
 
     opts.on('-r', '--configure-retention-goal',
-      'Also configure an account-level Customer Retention goal.') do
+      'Also configure a Customer Retention goal and campaign config.') do
       options[:configure_retention_goal] = true
     end
 
     opts.on('-l', '--configure-loyalty-goal',
-      'Also configure an account-level Loyalty Retention goal.') do
+      'Also configure a Loyalty Retention goal and campaign config ' \
+      '(requires a Performance Max or Shopping campaign for PLA benefits).') do
       options[:configure_loyalty_goal] = true
     end
 
@@ -333,24 +347,30 @@ if __FILE__ == $PROGRAM_NAME
     configure_customer_lifecycle_goals(
       options.fetch(:customer_id),
       options.fetch(:campaign_id),
-      options[:configure_loyalty_goal],
       options[:configure_retention_goal],
+      options[:configure_loyalty_goal],
     )
+  rescue ArgumentError => e
+    $stderr.puts e.message
+    $stderr.puts opt_parser
+    exit 1
   rescue Google::Ads::GoogleAds::Errors::GoogleAdsError => e
-    unless e.failure.request_id.to_s.empty?
-      $stderr.printf("Request with ID '%s' failed with errors:\n", e.failure.request_id)
-    end
-    e.failure.errors.each do |error|
-      $stderr.printf("Error with message: %s\n", error.message)
-      if error.location
-        error.location.field_path_elements.each do |field_path_element|
-          $stderr.printf("\tOn field: %s\n", field_path_element.field_name)
-        end
+    if e.failure
+      unless e.failure.request_id.to_s.empty?
+        $stderr.printf("Request with ID '%s' failed with errors:\n", e.failure.request_id)
       end
-      error.error_code.to_h.each do |k, v|
-        next if v == :UNSPECIFIED
+      e.failure.errors.each do |error|
+        $stderr.printf("Error with message: %s\n", error.message)
+        if error.location
+          error.location.field_path_elements.each do |field_path_element|
+            $stderr.printf("\tOn field: %s\n", field_path_element.field_name)
+          end
+        end
+        error.error_code.to_h.each do |k, v|
+          next if v == :UNSPECIFIED || v.nil?
 
-        $stderr.printf("\tType: %s\n\tCode: %s\n", k, v)
+          $stderr.printf("\tType: %s\n\tCode: %s\n", k, v)
+        end
       end
     end
     raise
