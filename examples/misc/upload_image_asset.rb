@@ -29,20 +29,13 @@ def upload_image_asset(customer_id)
   client = Google::Ads::GoogleAds::GoogleAdsClient.new
 
   url = 'https://gaagl.page.link/Eit5'
-  image_data = open(url) { |f| f.read }
+  image_data = URI(url).open(&:read)
 
   # Create the operation for uploading the image asset.
   asset_operation = client.operation.create_resource.asset do |asset|
     asset.type = :IMAGE
     asset.image_asset = client.resource.image_asset do |image_asset|
       image_asset.data = image_data
-      image_asset.file_size = image_data.length()
-      image_asset.mime_type = :IMAGE_JPEG
-      image_asset.full_size = client.resource.image_dimension do |dimension|
-        dimension.height_pixels = 315
-        dimension.width_pixels = 600
-        dimension.url = url
-      end
     end
     # Provide a unique friendly name to identify your asset.
     # When there is an existing image asset with the same content but a different
@@ -95,15 +88,15 @@ if __FILE__ == $0
     upload_image_asset(options.fetch(:customer_id).tr('-', ''))
   rescue Google::Ads::GoogleAds::Errors::GoogleAdsError => e
     e.failure.errors.each do |error|
-      STDERR.printf('Error with message: %s\n', error.message)
+      $stderr.printf("Error with message: %s\n", error.message)
       if error.location
         error.location.field_path_elements.each do |field_path_element|
-          STDERR.printf('\tOn field: %s\n', field_path_element.field_name)
+          $stderr.printf("\tOn field: %s\n", field_path_element.field_name)
         end
       end
       error.error_code.to_h.each do |k, v|
         next if v == :UNSPECIFIED
-        STDERR.printf('\tType: %s\n\tCode: %s\n', k, v)
+        $stderr.printf("\tType: %s\n\tCode: %s\n", k, v)
       end
     end
     raise
