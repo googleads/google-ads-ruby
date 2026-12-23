@@ -28,6 +28,10 @@
 # - You must have at least one conversion action in the account.
 # For more about conversion actions, see
 # https://developers.google.com/google-ads/api/docs/conversions/overview#conversion_actions.
+# - You must have a Hotel Center account linked to your Google Ads account so
+#   an enabled HOTEL_PROPERTY asset set is provisioned automatically.
+#   For more about linking Hotel Center and Google Ads, see
+#   https://support.google.com/google-ads/answer/7663773.
 #
 # Notes:
 # - This example uses the default customer conversion goals.
@@ -90,24 +94,34 @@ DEFAULT_IMAGE_ASSETS_INFO = {
 }
 
 # [START add_performance_max_for_travel_campaign]
-def add_performance_max_for_travel_goals(customer_id, place_id)
+def add_performance_max_for_travel_goals(
+  customer_id,
+  place_id,
+  hotel_center_account_id
+)
   # GoogleAdsClient will read a config file from
   # ENV['HOME']/google_ads_config.rb when called without parameters
   client = Google::Ads::GoogleAds::GoogleAdsClient.new
 
-  # Creates a hotel property asset set, which will be used later to link with a
-  # newly created campaign.
+  # Retrieves an existing Hotel Center-linked hotel property asset set, which
+  # will be used later to link with a newly created campaign.
   hotel_property_asset_set_resource_name =
-    create_hotel_asset_set(client, customer_id)
+    get_hotel_asset_set(client, customer_id, hotel_center_account_id)
 
-  # Creates a hotel property asset and link it with the previously created hotel property
-  # asset set. This asset will also be linked to an asset group in the later steps.
-  # In the real-world scenario, you'd need to create many assets for all your hotel
-  # properties. We use one hotel property here for simplicity.
-  # Both asset and asset set need to be created before creating a campaign,
-  # so we cannot bundle them with other mutate operations below.
+  # Retrieves an existing hotel property asset linked to the retrieved hotel
+  # property asset set for the given place ID, or creates and links a new one
+  # if none exists. This asset will also be linked to an asset group in the
+  # later steps. In the real-world scenario, you'd need assets for all your
+  # hotel properties. We use one hotel property here for simplicity. The hotel
+  # asset must exist before creating a campaign, so we cannot bundle it with
+  # other mutate operations below.
   hotel_property_asset_resource_name =
-    create_hotel_asset(
+    get_hotel_asset(
+      client,
+      customer_id,
+      hotel_property_asset_set_resource_name,
+      place_id
+    ) || create_hotel_asset(
       client,
       customer_id,
       place_id,
@@ -180,26 +194,85 @@ def add_performance_max_for_travel_goals(customer_id, place_id)
 end
 # [END add_performance_max_for_travel_campaign]
 
-# [START create_hotel_asset_set]
-# Creates a hotel property asset set.
-def create_hotel_asset_set(client, customer_id)
-  operation =
-    client.operation.create_resource.asset_set do |asset_set|
-      asset_set.name = "My Hotel propery asset set #{Time.now}"
-      asset_set.type = :HOTEL_PROPERTY
-    end
+# [START get_hotel_asset_set]
+# Retrieves the Hotel Center-linked hotel property asset set.
+# HOTEL_PROPERTY asset sets are automatically provisioned when you link a
+# Hotel Center account to Google Ads; external callers cannot create them via
+# AssetSetService.MutateAssetSets.
+def get_hotel_asset_set(client, customer_id, hotel_center_account_id)
+  hotel_center_id = Integer(hotel_center_account_id)
+  query = <<~QUERY
+    SELECT
+      asset_set.resource_name
+    FROM asset_set
+    WHERE
+      asset_set.type = 'HOTEL_PROPERTY'
+      AND asset_set.status = 'ENABLED'
+      AND asset_set.hotel_property_data.hotel_center_id = #{hotel_center_id}
+    LIMIT 1
+  QUERY
 
-  # Sends the mutate request.
-  response =
-    client.service.asset_set.mutate_asset_sets(
-      customer_id: customer_id,
-      operations: [operation]
-    )
+  response = client.service.google_ads.search(
+    customer_id: customer_id,
+    query: query
+  )
 
-  # Prints some information about the response.
-  response.results.first.resource_name
+  row = response.first
+  if row
+    resource_name = row.asset_set.resource_name
+    puts 'Found a Hotel Center-linked hotel property asset set with ' \
+         "resource name '#{resource_name}' " \
+         "(Hotel Center account ID: #{hotel_center_id})."
+    return resource_name
+  end
+
+  raise 'No enabled HOTEL_PROPERTY asset set linked to Hotel Center ' \
+        "account ID #{hotel_center_id} was found for customer ID " \
+        "'#{customer_id}'. Link Hotel Center account #{hotel_center_id} " \
+        'to Google Ads before creating a Performance Max for travel goals ' \
+        'campaign.'
 end
-# [END create_hotel_asset_set]
+# [END get_hotel_asset_set]
+
+# Retrieves an existing hotel property asset linked to the specified hotel
+# property asset set for the given place ID, or returns nil if none exists.
+# Hotel Center syncs often already link hotel property assets to the
+# auto-provisioned asset set, in which case re-linking would fail with
+# DUPLICATE_RESOURCE.
+def get_hotel_asset(
+  client,
+  customer_id,
+  hotel_property_asset_set_resource_name,
+  place_id
+)
+  escaped_place_id = place_id.gsub(/['\\]/) { |c| "\\#{c}" }
+  query = <<~QUERY
+    SELECT
+      asset_set_asset.asset,
+      asset.hotel_property_asset.place_id
+    FROM asset_set_asset
+    WHERE
+      asset_set_asset.asset_set = '#{hotel_property_asset_set_resource_name}'
+      AND asset_set_asset.status = 'ENABLED'
+      AND asset.hotel_property_asset.place_id = '#{escaped_place_id}'
+    LIMIT 1
+  QUERY
+
+  response = client.service.google_ads.search(
+    customer_id: customer_id,
+    query: query
+  )
+
+  row = response.first
+  if row
+    resource_name = row.asset_set_asset.asset
+    puts 'Found an existing hotel property asset with ' \
+         "resource name '#{resource_name}' for place ID '#{place_id}'."
+    return resource_name
+  end
+
+  nil
+end
 
 # [START create_hotel_asset]
 # Creates a hotel property asset using the specified place ID.
@@ -763,6 +836,15 @@ if __FILE__ == $0
         options[:place_id] = v
       end
 
+      opts.on(
+        '-H',
+        '--hotel-center-account-id HOTEL-CENTER-ACCOUNT-ID',
+        Integer,
+        'Hotel Center Account ID'
+      ) do |v|
+        options[:hotel_center_account_id] = v
+      end
+
       opts.separator ''
       opts.separator 'Help:'
 
@@ -776,7 +858,8 @@ if __FILE__ == $0
   begin
     add_performance_max_for_travel_goals(
       options.fetch(:customer_id).tr('-', ''),
-      options[:place_id]
+      options[:place_id],
+      options.fetch(:hotel_center_account_id)
     )
   rescue Google::Ads::GoogleAds::Errors::GoogleAdsError => e
     e.failure.errors.each do |error|
