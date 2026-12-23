@@ -76,9 +76,14 @@ def add_demand_gen_campaign(customer_id, video_id)
   )
   # [END add_demand_gen_campaign_1]
 
-  puts "Created campaign with resource name '#{response.mutate_operation_responses.first.campaign_result.resource_name}'"
+  campaign_result = response.mutate_operation_responses
+    .find(&:campaign_result)&.campaign_result
+  if campaign_result
+    puts "Created campaign with resource name '#{campaign_result.resource_name}'"
+  end
 end
 
+# [START add_demand_gen_campaign_budget]
 def create_campaign_budget_operation(client, budget_resource_name)
   # Creates a campaign budget.
   client.operation.create_resource.campaign_budget do |cb|
@@ -95,6 +100,7 @@ def create_campaign_budget_operation(client, budget_resource_name)
     cb.resource_name = budget_resource_name
   end
 end
+# [END add_demand_gen_campaign_budget]
 
 # [START add_demand_gen_campaign_2]
 def create_demand_gen_campaign_operation(client, campaign_resource_name, budget_resource_name)
@@ -116,7 +122,6 @@ def create_demand_gen_campaign_operation(client, campaign_resource_name, budget_
     c.campaign_budget = budget_resource_name
 
     # Use the Target CPA bidding strategy.
-    c.bidding_strategy_type = :TARGET_CPA
     c.target_cpa = client.resource.target_cpa do |tc|
       tc.target_cpa_micros = 1_000_000
     end
@@ -208,7 +213,6 @@ def create_image_asset_operation(client, asset_resource_name, url, asset_name)
   client.operation.create_resource.asset do |a|
     a.resource_name = asset_resource_name
     a.name = asset_name
-    a.type = :IMAGE
     a.image_asset = client.resource.image_asset do |ia|
       ia.data = URI.open(url) { |f| f.read }
     end
@@ -219,7 +223,6 @@ def create_video_asset_operation(client, asset_resource_name, video_id, asset_na
   client.operation.create_resource.asset do |a|
     a.resource_name = asset_resource_name
     a.name = asset_name
-    a.type = :YOUTUBE_VIDEO
     a.youtube_video_asset = client.resource.youtube_video_asset do |yva|
       yva.youtube_video_id = video_id
     end
